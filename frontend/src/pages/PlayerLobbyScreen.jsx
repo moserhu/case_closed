@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { connectWebSocket, sendMessage } from '../utils/socket';
+import { getOrCreatePlayerId } from '../utils/player';
 
 export default function PlayerLobbyScreen() {
   const navigate = useNavigate();
@@ -56,10 +57,13 @@ export default function PlayerLobbyScreen() {
     setRoomCode(code);
 
     if (code && name) {
+      const playerId = getOrCreatePlayerId();
+
       connectWebSocket(() => {
-        sendMessage({ action: 'join_room', roomCode: code, name });
+        sendMessage({ action: 'join_room', roomCode: code, name, playerId });
       }, handleSocketMessage, {
         onClose: () => navigate('/'),
+        onOpenMessages: [{ action: 'join_room', roomCode: code, name, playerId }],
       });
     } else {
       localStorage.removeItem('roomCode');

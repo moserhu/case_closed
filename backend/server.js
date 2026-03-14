@@ -45,17 +45,29 @@ function getRoomBySocket(socket) {
 }
 
 function getPlayerEntry(room, socket) {
+  if (!room) return null;
+  const pid = socket && socket.playerId;
+  if (pid) {
+    const byId = room.players.find(player => player.playerId === pid);
+    if (byId) return byId;
+  }
   return room.players.find(player => player.socket === socket);
 }
 
 function getPlayerSockets(room) {
-  return room.players.map(player => player.socket);
+  return room.players.map(player => player.socket).filter(Boolean);
 }
 
 function getPlayerNames(room) {
   return room.players
     .map(player => player.name)
     .filter(name => typeof name === 'string' && name.trim().length > 0);
+}
+
+function getPlayerIds(room) {
+  return room.players
+    .map(player => player.playerId)
+    .filter(id => typeof id === 'string' && id.trim().length > 0);
 }
 
 function sanitizeItem(item) {
@@ -141,20 +153,33 @@ wss.on('connection', (socket) => {
           return;
         }
 
-        if (!getPlayerEntry(room, socket)) {
-          room.players.push({ socket, name: playerName });
+        const incomingPlayerId = sanitizeItem(data.playerId || '');
+        const playerId = incomingPlayerId || generateToken();
+
+        const existing = room.players.find(p => p.playerId === playerId);
+        if (existing) {
+          existing.socket = socket;
+          existing.name = playerName;
+        } else {
+          room.players.push({ socket, name: playerName, playerId });
         }
 
         socket.role = 'player';
         socket.roomCode = data.roomCode;
         socket.playerName = playerName;
+        socket.playerId = playerId;
 
         socket.send(JSON.stringify({
           action: 'join_ok',
           roomCode: data.roomCode,
+          playerId,
           phase: room.phase,
           category: room.category,
           submissionEndsAt: room.submissionEndsAt,
+          submissions: room.phase === 'voting' ? room.votingItems : undefined,
+          votesPerPlayer: room.phase === 'voting' ? VOTES_PER_PLAYER : undefined,
+          bracket: room.phase === 'battle' ? room.bracket : undefined,
+          currentBattle: room.phase === 'battle' ? room.currentBattle : undefined,
         }));
 
         if (room.host && room.host.readyState === WebSocket.OPEN) {
@@ -389,7 +414,7 @@ wss.on('connection', (socket) => {
           return;
         }
 
-        if (room.submittedPlayers.has(socket)) {
+        if (room.submittedPlayers.has(socket.playerId)) {
           socket.send(JSON.stringify({ action: 'error', message: 'Votes already submitted.' }));
           return;
         }
@@ -421,9 +446,9 @@ wss.on('connection', (socket) => {
           room.voteCounts[item] += count;
         }
 
-        room.submittedPlayers.add(socket);
+        room.submittedPlayers.add(socket.playerId);
 
-        if (room.players.length > 0 && room.submittedPlayers.size === room.players.length) {
+        if (room.players.length > 0 && room.submittedPlayers.size === getPlayerIds(room).length) {
           const sortedItems = Object.entries(room.voteCounts)
             .sort((a, b) => b[1] - a[1])
             .map(([itemName]) => itemName);
@@ -514,7 +539,7 @@ wss.on('connection', (socket) => {
           item1: data.battle.item1,
           item2: data.battle.item2,
           votes: { [data.battle.item1]: 0, [data.battle.item2]: 0 },
-          submittedPlayers: new Set(),
+          submittedPlayers: new Set(), // playerId set
         };
 
         const payload = JSON.stringify({
@@ -547,14 +572,14 @@ wss.on('connection', (socket) => {
           return;
         }
 
-        if (room.currentBattle.submittedPlayers.has(socket)) {
+        if (room.currentBattle.submittedPlayers.has(socket.playerId)) {
           return;
         }
 
         room.currentBattle.votes[voteFor]++;
-        room.currentBattle.submittedPlayers.add(socket);
+        room.currentBattle.submittedPlayers.add(socket.playerId);
 
-        if (room.players.length > 0 && room.currentBattle.submittedPlayers.size === room.players.length) {
+        if (room.players.length > 0 && room.currentBattle.submittedPlayers.size === getPlayerIds(room).length) {
           const votes = room.currentBattle.votes;
           const winner = votes[room.currentBattle.item1] >= votes[room.currentBattle.item2]
             ? room.currentBattle.item1
@@ -623,7 +648,12 @@ wss.on('connection', (socket) => {
       return;
     }
 
-    room.players = room.players.filter(player => player.socket !== socket);
+    const pid = socket.playerId;
+    if (pid) {
+      room.players = room.players.filter(player => player.playerId !== pid);
+    } else {
+      room.players = room.players.filter(player => player.socket !== socket);
+    }
 
     if (room.host && room.host.readyState === WebSocket.OPEN) {
       room.host.send(JSON.stringify({

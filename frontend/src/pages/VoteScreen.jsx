@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react';
 import { connectWebSocket, sendMessage } from '../utils/socket';
+import { getOrCreatePlayerId } from '../utils/player';
 import { useNavigate } from 'react-router-dom'; // 👈 ADD THIS
 import '../styles/VoteScreen.css';
 
@@ -20,10 +21,14 @@ export default function VoteScreen() {
       return;
     }
 
+    const playerId = getOrCreatePlayerId();
+
     connectWebSocket(() => {
-      sendMessage({ action: 'join_room', roomCode: code, name });
+      // join (or re-join) on connect/reconnect
+      sendMessage({ action: 'join_room', roomCode: code, name, playerId });
     }, undefined, {
       onClose: () => navigate('/'),
+      onOpenMessages: [{ action: 'join_room', roomCode: code, name, playerId }],
     });
 
     const pendingVoting = localStorage.getItem('pendingVoting');
@@ -95,9 +100,11 @@ export default function VoteScreen() {
 
     const handleSubmitVotes = () => {
       console.log('Submitting votes:', votes);
+      const playerId = getOrCreatePlayerId();
       sendMessage({
         action: 'submit_votes',
         votes,
+        playerId,
       });
     };
     

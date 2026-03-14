@@ -1,7 +1,42 @@
 let socket = null;
 let pendingMessages = [];
+let reconnectTimer = null;
+let lastOptions = null;
+let lastOnConnected = null;
+let lastOnMessage = null;
 
+function getWebSocketUrl() {
+  const scheme = window.location.protocol === 'https:' ? 'wss' : 'ws';
+  const host = window.location.host;
+  return `${scheme}://${host}/ws`;
+}
+
+function scheduleReconnect() {
+  if (!lastOptions || lastOptions.autoReconnect === false) return;
+  if (reconnectTimer) return;
+
+  const delayMs = lastOptions.reconnectDelayMs || 750;
+  reconnectTimer = window.setTimeout(() => {
+    reconnectTimer = null;
+    connectWebSocket(lastOnConnected, lastOnMessage, lastOptions);
+  }, delayMs);
+}
+
+/**
+ * options:
+ * - role: 'host'|'player'
+ * - roomCode
+ * - hostToken
+ * - onClose
+ * - autoReconnect (default true)
+ * - reconnectDelayMs (default 750)
+ * - onOpenMessages: array of message objects to send on open (e.g. join_room)
+ */
 export function connectWebSocket(onConnectedCallback, onMessageCallback, options = {}) {
+  lastOptions = options;
+  lastOnConnected = onConnectedCallback;
+  lastOnMessage = onMessageCallback;
+
   if (socket && socket.readyState !== WebSocket.CLOSED) {
     console.log('Already connected ✅');
     if (onConnectedCallback) onConnectedCallback();
@@ -9,9 +44,7 @@ export function connectWebSocket(onConnectedCallback, onMessageCallback, options
     return;
   }
 
-  const scheme = window.location.protocol === 'https:' ? 'wss' : 'ws';
-  const host = window.location.host;
-  socket = new WebSocket(`${scheme}://${host}/ws`);
+  socket = new WebSocket(getWebSocketUrl());
   console.log('Connecting to WebSocket...');
 
   window.socket = socket;
@@ -19,6 +52,7 @@ export function connectWebSocket(onConnectedCallback, onMessageCallback, options
   socket.onopen = () => {
     console.log('WebSocket connected ✅');
 
+    // Host reconnect support (existing behavior)
     if (options.role === 'host' && options.roomCode && options.hostToken) {
       sendMessage({
         action: 'host_reconnect',
@@ -27,6 +61,12 @@ export function connectWebSocket(onConnectedCallback, onMessageCallback, options
       });
     }
 
+    // Optional on-open messages (player join/reconnect, etc.)
+    if (Array.isArray(options.onOpenMessages)) {
+      options.onOpenMessages.forEach((m) => sendMessage(m));
+    }
+
+    // Flush queued payloads
     pendingMessages.forEach((msg) => socket.send(msg));
     pendingMessages = [];
 
@@ -40,6 +80,7 @@ export function connectWebSocket(onConnectedCallback, onMessageCallback, options
   socket.onclose = () => {
     console.log('WebSocket disconnected ❌');
     if (options.onClose) options.onClose();
+    scheduleReconnect();
   };
 
   socket.onerror = (error) => {

@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react';
 import { connectWebSocket, sendMessage } from '../utils/socket';
+import { getOrCreatePlayerId } from '../utils/player';
 import { useNavigate } from 'react-router-dom';
 import '../styles/SubmitScreen.css';
 
@@ -22,10 +23,13 @@ export default function SubmitScreen() {
       return;
     }
 
+    const playerId = getOrCreatePlayerId();
+
     connectWebSocket(() => {
-      sendMessage({ action: 'join_room', roomCode: code, name });
+      sendMessage({ action: 'join_room', roomCode: code, name, playerId });
     }, undefined, {
       onClose: () => navigate('/'),
+      onOpenMessages: [{ action: 'join_room', roomCode: code, name, playerId }],
     });
 
     const joinPhase = localStorage.getItem('joinPhase');

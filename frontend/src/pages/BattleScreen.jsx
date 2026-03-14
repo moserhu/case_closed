@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react';
 import { connectWebSocket, sendMessage } from '../utils/socket';
+import { getOrCreatePlayerId } from '../utils/player';
 import { useNavigate } from 'react-router-dom';
 import '../styles/BattleScreen.css'; // We'll make this file too
 
@@ -18,10 +19,13 @@ export default function BattleScreen() {
       return;
     }
 
+    const playerId = getOrCreatePlayerId();
+
     connectWebSocket(() => {
-      sendMessage({ action: 'join_room', roomCode: code, name });
+      sendMessage({ action: 'join_room', roomCode: code, name, playerId });
     }, undefined, {
       onClose: () => navigate('/'),
+      onOpenMessages: [{ action: 'join_room', roomCode: code, name, playerId }],
     });
 
     if (window.socket) {
@@ -64,9 +68,11 @@ export default function BattleScreen() {
   const handleVote = (choice) => {
     if (!battle || voted) return; // Can't double vote
 
+    const playerId = getOrCreatePlayerId();
     sendMessage({
       action: 'submit_battle_vote',
       vote: choice,
+      playerId,
     });
 
     setVoted(true);

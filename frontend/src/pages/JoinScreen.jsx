@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { connectWebSocket, sendMessage } from '../utils/socket';
+import { getOrCreatePlayerId } from '../utils/player';
 
 export default function JoinScreen() {
   const [inputCode, setInputCode] = useState('');
@@ -11,12 +12,15 @@ export default function JoinScreen() {
   const handleJoin = () => {
     if (!inputCode || !playerName.trim()) return;
 
+    const playerId = getOrCreatePlayerId();
+
     connectWebSocket(() => {
       console.log('Connected, joining room...');
       sendMessage({
         action: 'join_room',
         roomCode: inputCode.toUpperCase(),
         name: playerName.trim(),
+        playerId,
       });
       localStorage.setItem('roomCode', inputCode.toUpperCase());
       localStorage.setItem('playerName', playerName.trim());
@@ -30,6 +34,7 @@ export default function JoinScreen() {
           localStorage.setItem('role', 'player');
           localStorage.setItem('joinedRoom', 'true');
           localStorage.setItem('joinPhase', data.phase || 'lobby');
+          if (data.playerId) localStorage.setItem('playerId', data.playerId);
           if (data.category) localStorage.setItem('joinCategory', data.category);
           if (data.submissionEndsAt) localStorage.setItem('joinSubmissionEndsAt', String(data.submissionEndsAt));
 
